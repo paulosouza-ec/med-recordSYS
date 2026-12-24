@@ -11,12 +11,22 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+export type ProfileFieldBinding =
+  | ""
+  | "crm"
+  | "assinatura_extenso"
+  | "cirurgiao"
+  | "auxiliar_1"
+  | "auxiliar_2"
+  | "anestesista";
+
 export interface TemplateFieldSchema {
   key: string;
   label: string;
   occurrences: number;
   type: "text" | "textarea" | "date" | "number";
   required: boolean;
+  profileField?: ProfileFieldBinding;
 }
 
 export interface MedicamentoOralItem {

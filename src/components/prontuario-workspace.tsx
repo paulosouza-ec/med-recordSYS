@@ -167,11 +167,32 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
       ...(profile.customPresets || {}),
     };
 
+    const uppercaseNames = Boolean(getValues("normalizar_caixa_alta"));
+    const nameBindings = new Set([
+      "assinatura",
+      "assinatura_extenso",
+      "cirurgiao",
+      "auxiliar_1",
+      "auxiliar_2",
+      "anestesista",
+    ]);
+
     let appliedCount = 0;
     for (const field of camposSchema) {
-      const match = keyMap[field.key] ?? keyMap[field.key.toLowerCase()];
+      const boundKey = field.profileField;
+      const match =
+        (boundKey ? keyMap[boundKey] : undefined) ??
+        keyMap[field.key] ??
+        keyMap[field.key.toLowerCase()];
       if (match && match.trim()) {
-        setValue(`campos.${field.key}`, match.trim(), {
+        let finalVal = match.trim();
+        const isNameField =
+          (boundKey && nameBindings.has(boundKey)) ||
+          nameBindings.has(field.key.toLowerCase());
+        if (uppercaseNames && isNameField) {
+          finalVal = finalVal.toUpperCase();
+        }
+        setValue(`campos.${field.key}`, finalVal, {
           shouldDirty: true,
           shouldTouch: true,
         });

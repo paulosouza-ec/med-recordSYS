@@ -11,6 +11,17 @@ const fieldSchemaZod = z.object({
   occurrences: z.number().int().positive(),
   type: z.enum(["text", "textarea", "date", "number"]),
   required: z.boolean(),
+  profileField: z
+    .enum([
+      "",
+      "crm",
+      "assinatura_extenso",
+      "cirurgiao",
+      "auxiliar_1",
+      "auxiliar_2",
+      "anestesista",
+    ])
+    .optional(),
 });
 
 const uploadTemplateSchema = z.object({

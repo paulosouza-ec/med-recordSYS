@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, Layers, Trash2, Upload, CheckCircle2 } from "lucide-react";
-import type { TemplateFieldSchema } from "@/db/schema";
+import type { ProfileFieldBinding, TemplateFieldSchema } from "@/db/schema";
 import { getDocumentProcessor } from "@/lib/documents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,10 +124,25 @@ export function TemplateManager({
       const info = await processor.extractTemplateInfo(buffer);
       const base64 = arrayBufferToBase64(buffer);
 
+      const defaultBindingByKey: Record<string, ProfileFieldBinding> = {
+        crm: "crm",
+        assinatura: "assinatura_extenso",
+        assinatura_extenso: "assinatura_extenso",
+        cirurgiao: "cirurgiao",
+        auxiliar_1: "auxiliar_1",
+        auxiliar_2: "auxiliar_2",
+        anestesista: "anestesista",
+      };
+
+      const fieldsWithBindings: TemplateFieldSchema[] = info.fields.map((f) => ({
+        ...f,
+        profileField: defaultBindingByKey[f.key.toLowerCase()] || "",
+      }));
+
       setParsedPreview({
         fileName: file.name,
         base64,
-        fields: info.fields,
+        fields: fieldsWithBindings,
         hasPrescriptionLoop: info.hasPrescriptionLoop,
       });
 
@@ -230,12 +245,41 @@ export function TemplateManager({
                   <Badge variant="default">Loop medicamentos_oral</Badge>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                {parsedPreview.fields.map((f) => (
-                  <Badge key={f.key} variant="secondary" className="text-[11px]">
-                    {`{{${f.key}}}`}
-                    {f.occurrences > 1 ? ` (${f.occurrences}x)` : ""}
-                  </Badge>
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {parsedPreview.fields.map((f, idx) => (
+                  <div
+                    key={f.key}
+                    className="flex items-center justify-between gap-2 rounded border bg-background px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Badge variant="secondary" className="text-[11px] truncate">
+                        {`{{${f.key}}}`}
+                        {f.occurrences > 1 ? ` (${f.occurrences}x)` : ""}
+                      </Badge>
+                    </div>
+                    <select
+                      aria-label={`Vincular ${f.key} ao perfil`}
+                      value={f.profileField || ""}
+                      onChange={(e) => {
+                        const val = e.target.value as ProfileFieldBinding;
+                        setParsedPreview((prev) => {
+                          if (!prev) return prev;
+                          const nextFields = [...prev.fields];
+                          nextFields[idx] = { ...nextFields[idx], profileField: val };
+                          return { ...prev, fields: nextFields };
+                        });
+                      }}
+                      className="h-7 rounded border border-input bg-background px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <option value="">Sem vínculo</option>
+                      <option value="crm">Perfil: CRM</option>
+                      <option value="assinatura_extenso">Perfil: Assinatura</option>
+                      <option value="cirurgiao">Perfil: Cirurgião</option>
+                      <option value="auxiliar_1">Perfil: 1º Auxiliar</option>
+                      <option value="auxiliar_2">Perfil: 2º Auxiliar</option>
+                      <option value="anestesista">Perfil: Anestesista</option>
+                    </select>
+                  </div>
                 ))}
               </div>
             </div>
