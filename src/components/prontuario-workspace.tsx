@@ -180,7 +180,10 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
     let appliedCount = 0;
     for (const field of camposSchema) {
       const boundKey = field.profileField;
+      const scopedCustom =
+        profile.customPresets?.[`${selectedTemplateId}:${field.key}`];
       const match =
+        scopedCustom ??
         (boundKey ? keyMap[boundKey] : undefined) ??
         keyMap[field.key] ??
         keyMap[field.key.toLowerCase()];
@@ -403,7 +406,7 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
         )}
 
         {activeTab === "profile" && profile && (
-          <DoctorProfilePanel profile={profile} />
+          <DoctorProfilePanel profile={profile} templates={templates} />
         )}
 
         {activeTab === "history" && (
