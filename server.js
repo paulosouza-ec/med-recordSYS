@@ -222,6 +222,9 @@ function createApp(options = {}) {
   });
   app.get("/app.js", (request, response) => response.sendFile(path.join(__dirname, "app.js")));
   app.get("/styles.css", (request, response) => response.sendFile(path.join(__dirname, "styles.css")));
+  app.get("/assets/autofill-icon.png", (request, response) => {
+    response.sendFile(path.join(__dirname, "assets", "autofill-icon.png"));
+  });
   app.get("/api/auth/config", (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.json({ googleClientId });

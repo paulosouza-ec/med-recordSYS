@@ -34,6 +34,11 @@ test("accounts retain private documents across requests", async () => {
       return response.headers.get("set-cookie").split(";")[0];
     }
 
+    const iconResponse = await request("/assets/autofill-icon.png");
+    assert.equal(iconResponse.status, 200);
+    assert.match(iconResponse.headers.get("content-type"), /^image\/png/);
+    await iconResponse.arrayBuffer();
+
     const firstCookie = await register("first@example.com");
     const secondCookie = await register("second@example.com");
     const loginResponse = await request("/api/auth/login", {

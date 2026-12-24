@@ -42,8 +42,7 @@ button, input { font: inherit; }
   text-decoration: none;
 }
 
-.brand-mark { width: 29px; height: 29px; color: var(--green); }
-.brand-mark svg { width: 100%; height: 100%; }
+.brand-mark { display: block; width: 29px; height: 29px; object-fit: contain; }
 .brand-dot { color: #80ae86; }
 .topbar-actions { display: flex; align-items: center; gap: 16px; }
 .topbar-note { display: flex; align-items: center; gap: 8px; color: #71817a; font-size: 12px; }
