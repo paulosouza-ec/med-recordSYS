@@ -23,6 +23,8 @@
   const authHelp = document.getElementById("auth-help");
   const loginTab = document.getElementById("login-tab");
   const registerTab = document.getElementById("register-tab");
+  const googleAuthButton = document.getElementById("google-auth-button");
+  const googleAuthNote = document.getElementById("google-auth-note");
   const accountEmail = document.getElementById("account-email");
   const logoutButton = document.getElementById("logout-button");
   const documentsSearch = document.getElementById("documents-search");
@@ -102,6 +104,65 @@
       ? "A senha deve ter pelo menos 12 caracteres."
       : "Use sua senha para entrar.";
     authError.hidden = true;
+  }
+
+  async function initializeGoogleAuth() {
+    try {
+      const { googleClientId } = await apiRequest("/api/auth/config");
+      if (!googleClientId) {
+        googleAuthNote.textContent = "O acesso com Google será habilitado após a configuração do serviço.";
+        googleAuthNote.hidden = false;
+        return;
+      }
+
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+          googleAuthNote.textContent = "Não foi possível carregar o acesso com Google.";
+          googleAuthNote.hidden = false;
+          return;
+        }
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: async ({ credential }) => {
+            googleAuthButton.setAttribute("aria-busy", "true");
+            authError.hidden = true;
+            try {
+              const result = await apiRequest("/api/auth/google", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential })
+              });
+              showSignedIn(result.user);
+            } catch (error) {
+              authError.textContent = error.message;
+              authError.hidden = false;
+            } finally {
+              googleAuthButton.removeAttribute("aria-busy");
+            }
+          }
+        });
+        window.google.accounts.id.renderButton(googleAuthButton, {
+          theme: "outline",
+          size: "large",
+          text: "continue_with",
+          shape: "rectangular",
+          width: 250
+        });
+        googleAuthButton.hidden = false;
+      };
+      script.onerror = () => {
+        googleAuthNote.textContent = "Não foi possível carregar o acesso com Google.";
+        googleAuthNote.hidden = false;
+      };
+      document.head.append(script);
+    } catch (error) {
+      googleAuthNote.textContent = error.message;
+      googleAuthNote.hidden = false;
+    }
   }
 
   function renderDocuments() {
@@ -910,6 +971,7 @@
     .catch((error) => {
       showSignedOut(error.status === 401 ? "" : error.message);
     });
+  initializeGoogleAuth();
 
   input.addEventListener("change", (event) => {
     const file = event.target.files && event.target.files[0];

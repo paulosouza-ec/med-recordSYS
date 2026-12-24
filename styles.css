@@ -65,6 +65,11 @@ main { width: min(660px, calc(100% - 40px)); margin: 0 auto; }
 #auth-form input:focus, .documents-search:focus { border-color: #70a486; box-shadow: 0 0 0 3px rgba(92, 153, 113, .12); }
 .auth-help { margin: -8px 0 14px; color: #89968f; font-size: 10px; }
 .auth-submit { width: 100%; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: #89968f; font-size: 10px; }
+.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #e8ede9; content: ""; }
+.google-auth-button { display: flex; justify-content: center; min-height: 40px; }
+.google-auth-button[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.auth-google-note { margin: 10px 0 0; color: #89968f; font-size: 10px; line-height: 1.5; text-align: center; }
 .auth-privacy { margin: 18px 0 0; color: #829087; font-size: 10px; line-height: 1.6; text-align: center; }
 .documents-card { margin-bottom: 15px; padding: 20px; border: 1px solid #e4eae5; border-radius: 11px; background: rgba(255,255,255,.92); box-shadow: 0 8px 25px rgba(34, 64, 46, .04); }
 .documents-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

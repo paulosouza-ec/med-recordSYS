@@ -7,6 +7,7 @@ const { promisify } = require("node:util");
 const express = require("express");
 const multer = require("multer");
 const Database = require("better-sqlite3");
+const { OAuth2Client } = require("google-auth-library");
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -15,7 +16,7 @@ const SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 function getEncryptionKey(value) {
   if (!/^[\da-f]{64}$/i.test(value || "")) {
-    throw new Error("Set DATA_ENCRYPTION_KEY to a randomly generated 32-byte hex key.");
+    throw new Error("Set DATA_ENCRYPTION_KEY to a 32-byte hex key. Restore the original key for an existing database; do not replace it.");
   }
   return Buffer.from(value, "hex");
 }
@@ -51,7 +52,16 @@ async function hashPassword(password, salt) {
 function createApp(options = {}) {
   const production = options.production ?? process.env.NODE_ENV === "production";
   const port = Number(process.env.PORT || 4173);
-  const configuredOrigin = options.origin || process.env.APP_ORIGIN;
+  const configuredOrigin = Object.hasOwn(options, "origin") ? options.origin : process.env.APP_ORIGIN;
+  const googleClientId = options.googleClientId || process.env.GOOGLE_CLIENT_ID || "";
+  const googleOAuthClient = new OAuth2Client(googleClientId);
+  const verifyGoogleToken = options.verifyGoogleToken || (async (credential) => {
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId
+    });
+    return ticket.getPayload();
+  });
   if (production && (!configuredOrigin || new URL(configuredOrigin).protocol !== "https:")) {
     throw new Error("Production requires APP_ORIGIN to be an HTTPS URL.");
   }
@@ -70,6 +80,7 @@ function createApp(options = {}) {
       email_encrypted BLOB NOT NULL,
       password_salt BLOB NOT NULL,
       password_hash BLOB NOT NULL,
+      google_sub TEXT,
       created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
@@ -87,6 +98,13 @@ function createApp(options = {}) {
     );
     CREATE INDEX IF NOT EXISTS documents_owner_created_idx ON documents(owner_user_id, created_at DESC);
   `);
+  if (!database.pragma("table_info(users)").some((column) => column.name === "google_sub")) {
+    database.exec("ALTER TABLE users ADD COLUMN google_sub TEXT");
+  }
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique_idx
+    ON users(google_sub) WHERE google_sub IS NOT NULL
+  `);
 
   const app = express();
   app.disable("x-powered-by");
@@ -98,7 +116,7 @@ function createApp(options = {}) {
     response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     response.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://accounts.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     );
     if (production) response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
@@ -204,6 +222,10 @@ function createApp(options = {}) {
   });
   app.get("/app.js", (request, response) => response.sendFile(path.join(__dirname, "app.js")));
   app.get("/styles.css", (request, response) => response.sendFile(path.join(__dirname, "styles.css")));
+  app.get("/api/auth/config", (request, response) => {
+    response.setHeader("Cache-Control", "no-store");
+    response.json({ googleClientId });
+  });
 
   app.post("/api/auth/register", requireSameOrigin, authRateLimit, async (request, response) => {
     const body = request.body || {};
@@ -264,6 +286,82 @@ function createApp(options = {}) {
         email: decrypt(user.email_encrypted, encryptionKey).toString("utf8")
       }
     });
+  });
+
+  app.post("/api/auth/google", requireSameOrigin, authRateLimit, async (request, response) => {
+    if (!googleClientId) {
+      response.status(503).json({ error: "O acesso com Google ainda não está configurado." });
+      return;
+    }
+    const credential = request.body && request.body.credential;
+    if (typeof credential !== "string" || credential.length > 8192) {
+      response.status(400).json({ error: "A credencial do Google é inválida." });
+      return;
+    }
+
+    let payload;
+    try {
+      payload = await verifyGoogleToken(credential);
+    } catch {
+      response.status(401).json({ error: "A credencial do Google é inválida ou expirou." });
+      return;
+    }
+    if (!payload || typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255
+      || typeof payload.email !== "string" || payload.email_verified !== true) {
+      response.status(401).json({ error: "A conta Google precisa ter um e-mail verificado." });
+      return;
+    }
+    const email = normalizeEmail(payload.email);
+    if (!validEmail(email)) {
+      response.status(401).json({ error: "A conta Google retornou um e-mail inválido." });
+      return;
+    }
+
+    const authenticateGoogleUser = database.transaction(() => {
+      let user = database.prepare(
+        "SELECT id, email_encrypted FROM users WHERE google_sub = ?"
+      ).get(payload.sub);
+      if (user) {
+        return {
+          id: user.id,
+          email: decrypt(user.email_encrypted, encryptionKey).toString("utf8")
+        };
+      }
+
+      user = database.prepare(
+        "SELECT id, email_encrypted, google_sub FROM users WHERE email_lookup = ?"
+      ).get(emailLookup(email));
+      if (user) {
+        if (user.google_sub && user.google_sub !== payload.sub) {
+          throw Object.assign(new Error("Este e-mail já está vinculado a outra conta Google."), { status: 409 });
+        }
+        database.prepare("UPDATE users SET google_sub = ? WHERE id = ?").run(payload.sub, user.id);
+        return {
+          id: user.id,
+          email: decrypt(user.email_encrypted, encryptionKey).toString("utf8")
+        };
+      }
+
+      const id = crypto.randomUUID();
+      const salt = crypto.randomBytes(16);
+      database.prepare(`
+        INSERT INTO users (id, email_lookup, email_encrypted, password_salt, password_hash, google_sub, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        emailLookup(email),
+        encrypt(Buffer.from(email), encryptionKey),
+        salt,
+        crypto.randomBytes(64),
+        payload.sub,
+        Date.now()
+      );
+      return { id, email };
+    });
+
+    const user = authenticateGoogleUser();
+    createSession(user.id, response);
+    response.json({ user });
   });
 
   app.get("/api/auth/me", requireAuth, (request, response) => {

@@ -21,6 +21,8 @@ Requer Node.js 20 ou superior.
 
 3. Coloque o valor gerado em `DATA_ENCRYPTION_KEY` no `.env`. Mantenha essa chave privada; sem ela, os PDFs e os metadados salvos não podem ser recuperados.
 
+Se o diretório `DATA_DIR` já tiver contas ou documentos, restaure a chave original em vez de gerar outra. Uma chave diferente impede que os dados existentes sejam localizados ou descriptografados.
+
 4. Inicie o servidor e abra `http://127.0.0.1:4173`:
 
    ```powershell
@@ -28,6 +30,10 @@ Requer Node.js 20 ou superior.
    ```
 
 Os dados persistentes ficam em `DATA_DIR` (por padrão, `./data`). Cada conta acessa somente seus próprios documentos. O PDF preenchido é baixado e salvo automaticamente após a geração; PDFs e metadados dos campos são criptografados antes de serem gravados no SQLite.
+
+## Entrar com Google
+
+Para habilitar o botão Google, crie um cliente OAuth do tipo **Aplicativo da Web** no Google Cloud Console. Adicione a origem exata do app (por exemplo, `http://127.0.0.1:4173` para desenvolvimento) às origens JavaScript autorizadas e defina o ID do cliente em `GOOGLE_CLIENT_ID` no `.env`. O servidor valida o token de identidade e só aceita contas com e-mail verificado. Sem essa configuração, o acesso por e-mail e senha continua disponível.
 
 ## Hospedagem privada
 
