@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Eye,
   FilePlus2,
   History,
   Layers,
@@ -27,6 +28,7 @@ import {
   type ProntuarioFormValues,
 } from "@/lib/validation";
 import { PrescriptionEditor } from "./prescription-editor";
+import { DocumentPreviewModal } from "./document-preview-modal";
 import { TemplateManager, type TemplateListItem } from "./template-manager";
 import { DoctorProfilePanel, type DoctorProfileData } from "./doctor-profile-panel";
 import { HistoryPanel, type ProntuarioHistoryItem } from "./history-panel";
@@ -66,6 +68,7 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [selectedVersion, setSelectedVersion] = useState<number>(1);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const { data: templatesData } = useQuery<{ templates: TemplateListItem[] }>({
     queryKey: ["templates"],
@@ -153,7 +156,6 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
 
   function applyDoctorProfile() {
     if (!profile) return;
-    const current = { ...(getValues("campos") || {}) };
     const keyMap: Record<string, string | undefined> = {
       crm: profile.crm,
       assinatura: profile.assinaturaExtenso,
@@ -165,14 +167,22 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
       ...(profile.customPresets || {}),
     };
 
+    let appliedCount = 0;
     for (const field of camposSchema) {
       const match = keyMap[field.key] ?? keyMap[field.key.toLowerCase()];
       if (match && match.trim()) {
-        current[field.key] = match.trim();
+        setValue(`campos.${field.key}`, match.trim(), {
+          shouldDirty: true,
+          shouldTouch: true,
+        });
+        appliedCount += 1;
       }
     }
-    setValue("campos", current, { shouldDirty: true });
-    setStatusMessage("Perfil médico aplicado aos campos correspondentes.");
+    setStatusMessage(
+      appliedCount > 0
+        ? `Perfil médico aplicado em ${appliedCount} campo(s).`
+        : "Nenhum campo do modelo atual corresponde ao perfil médico."
+    );
     setTimeout(() => setStatusMessage(null), 3000);
   }
 
@@ -579,6 +589,16 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                 {/* Dual Output Action Bar */}
                 <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-3 rounded-xl border bg-card/95 p-3.5 shadow-lg backdrop-blur">
                   <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    onClick={() => setPreviewOpen(true)}
+                    className="w-full sm:w-auto"
+                  >
+                    <Eye className="h-4 w-4" />
+                    Pré-visualizar
+                  </Button>
+                  <Button
                     type="submit"
                     size="lg"
                     disabled={saveAndExportMutation.isPending}
@@ -592,6 +612,28 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                       : "Salvar Prontuário e Baixar .odt"}
                   </Button>
                 </div>
+
+                {activeVersion && (
+                  <DocumentPreviewModal
+                    open={previewOpen}
+                    onClose={() => setPreviewOpen(false)}
+                    onConfirmExport={() => {
+                      setPreviewOpen(false);
+                      handleSubmit((vals) => saveAndExportMutation.mutate(vals))();
+                    }}
+                    isExporting={saveAndExportMutation.isPending}
+                    templateNome={activeVersion.templateNome}
+                    templateSlug={activeVersion.templateSlug}
+                    templateVersao={activeVersion.versao}
+                    templateBase64={activeVersion.conteudoBase64}
+                    camposSchema={camposSchema}
+                    campos={watchedCampos || {}}
+                    medicamentos={watch("medicamentos_oral") || []}
+                    hasPrescriptionLoop={activeVersion.temPrescricao}
+                    uppercaseNames={watch("normalizar_caixa_alta")}
+                    warnings={warnings}
+                  />
+                )}
               </form>
             )}
           </div>
