@@ -21,14 +21,50 @@
       </span>
       <span>prontuário<span class="brand-dot">.</span></span>
     </a>
-    <span class="topbar-note"><span class="secure-dot"></span> Seus documentos ficam no seu dispositivo</span>
+    <div class="topbar-actions">
+      <span class="topbar-note" id="account-email" hidden></span>
+      <button class="text-button" id="logout-button" type="button" hidden>Sair</button>
+    </div>
   </header>
 
   <main>
+    <section class="auth-card" id="auth-section" aria-labelledby="auth-title" hidden>
+      <div class="eyebrow"><span class="eyebrow-line"></span> ACESSO PRIVADO</div>
+      <h1 id="auth-title">Seus documentos,<br><span>sempre protegidos.</span></h1>
+      <p class="intro-copy">Entre na sua conta para preencher e acessar seus prontuários salvos.</p>
+      <div class="auth-tabs" role="group" aria-label="Tipo de acesso">
+        <button class="auth-tab active" id="login-tab" type="button" aria-pressed="true">Entrar</button>
+        <button class="auth-tab" id="register-tab" type="button" aria-pressed="false">Criar conta</button>
+      </div>
+      <form id="auth-form">
+        <label for="auth-email">E-mail</label>
+        <input id="auth-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        <label for="auth-password">Senha</label>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+        <p class="auth-help" id="auth-help">Use sua senha para entrar.</p>
+        <button class="generate-button auth-submit" id="auth-submit" type="submit">Entrar</button>
+        <div class="error-message" id="auth-error" role="alert" hidden></div>
+      </form>
+      <p class="auth-privacy">Os documentos são criptografados antes de serem salvos e só ficam acessíveis pela sua conta.</p>
+    </section>
+
+    <div id="app-shell" hidden>
     <section class="intro">
       <div class="eyebrow"><span class="eyebrow-line"></span> MENOS REPETIÇÃO, MAIS CUIDADO</div>
       <h1>Um preenchimento.<br><span>Todos os campos.</span></h1>
       <p class="intro-copy">Envie seu formulário médico em PDF. Identificamos os campos para você preencher uma vez e gerar o documento completo.</p>
+    </section>
+
+    <section class="documents-card" aria-labelledby="documents-title">
+      <div class="documents-heading">
+        <div><h2 id="documents-title">Seus documentos</h2><p>PDFs gerados e informações preenchidas, salvos na sua conta.</p></div>
+        <span class="saved-count" id="saved-count"></span>
+      </div>
+      <label class="sr-only" for="documents-search">Buscar documentos salvos</label>
+      <input class="documents-search" id="documents-search" type="search" placeholder="Buscar pelo nome do documento" autocomplete="off">
+      <div class="documents-list" id="documents-list" aria-live="polite"></div>
+      <p class="documents-empty" id="documents-empty">Nenhum PDF salvo ainda. Gere um documento para adicioná-lo à sua biblioteca.</p>
+      <div class="error-message" id="documents-error" role="alert" hidden></div>
     </section>
 
     <section class="workspace" aria-label="Preencher prontuário em PDF">
@@ -44,7 +80,7 @@
         </span>
         <span class="upload-title" id="upload-title">Arraste o PDF para cá</span>
         <span class="upload-subtitle" id="upload-subtitle">ou <span>escolha um arquivo</span> no seu dispositivo</span>
-        <span class="upload-hint">PDF · seus dados não são enviados para nenhum servidor</span>
+        <span class="upload-hint">PDF · o arquivo será salvo criptografado após ser preenchido</span>
       </label>
 
       <div class="document-status" id="document-status" role="status" aria-live="polite" hidden>
@@ -70,6 +106,7 @@
           </button>
           <span class="action-hint">O arquivo original não será alterado.</span>
         </div>
+        <p class="success-message" id="operation-status" role="status" hidden></p>
       </section>
 
       <div class="error-message" id="error-message" role="alert" hidden></div>
@@ -79,9 +116,10 @@
       <span class="privacy-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none"><path d="M12 3 19 6v5c0 4.5-2.9 7.7-7 10-4.1-2.3-7-5.5-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
-      <div><strong>Privacidade em primeiro lugar</strong><p>O processamento acontece localmente no seu navegador. Seus prontuários não são enviados nem armazenados por nós.</p></div>
+      <div><strong>Privacidade em primeiro lugar</strong><p>O PDF é processado no navegador e só é enviado ao servidor quando gerado. PDFs e informações dos campos são criptografados antes de serem armazenados e só podem ser acessados pela sua conta.</p></div>
     </aside>
     <footer>Feito para simplificar o cuidado, com privacidade desde o primeiro clique.</footer>
+    </div>
   </main>
 </body>
 </html>

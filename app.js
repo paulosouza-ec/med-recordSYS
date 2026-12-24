@@ -13,12 +13,197 @@
   const generateButton = document.getElementById("generate-button");
   const removeFileButton = document.getElementById("remove-file");
   const measurementContext = document.createElement("canvas").getContext("2d");
+  const authSection = document.getElementById("auth-section");
+  const appShell = document.getElementById("app-shell");
+  const authForm = document.getElementById("auth-form");
+  const authEmail = document.getElementById("auth-email");
+  const authPassword = document.getElementById("auth-password");
+  const authSubmit = document.getElementById("auth-submit");
+  const authError = document.getElementById("auth-error");
+  const authHelp = document.getElementById("auth-help");
+  const loginTab = document.getElementById("login-tab");
+  const registerTab = document.getElementById("register-tab");
+  const accountEmail = document.getElementById("account-email");
+  const logoutButton = document.getElementById("logout-button");
+  const documentsSearch = document.getElementById("documents-search");
+  const documentsList = document.getElementById("documents-list");
+  const documentsEmpty = document.getElementById("documents-empty");
+  const documentsError = document.getElementById("documents-error");
+  const savedCount = document.getElementById("saved-count");
+  const operationStatus = document.getElementById("operation-status");
 
   let originalBytes = null;
   let currentFileName = "";
   let formFields = [];
   let overlayFields = [];
   let detectedMode = "";
+  let authMode = "login";
+  let savedDocuments = [];
+
+  async function apiRequest(url, options = {}) {
+    let response;
+    try {
+      response = await fetch(url, { credentials: "same-origin", ...options });
+    } catch {
+      throw new Error("Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.");
+    }
+    if (!response.ok) {
+      let message = "Não foi possível concluir a solicitação.";
+      try {
+        const body = await response.json();
+        if (body && typeof body.error === "string") message = body.error;
+      } catch {
+        // Keep the standard error when the server does not return JSON.
+      }
+      if (response.status === 401 && !url.startsWith("/api/auth/")) showSignedOut();
+      const error = new Error(message);
+      error.status = response.status;
+      throw error;
+    }
+    if (response.status === 204) return null;
+    return response.json();
+  }
+
+  function showSignedOut(message = "") {
+    authSection.hidden = false;
+    appShell.hidden = true;
+    accountEmail.hidden = true;
+    logoutButton.hidden = true;
+    savedDocuments = [];
+    documentsList.replaceChildren();
+    setAuthMode("login");
+    if (message) {
+      authError.textContent = message;
+      authError.hidden = false;
+    }
+  }
+
+  function showSignedIn(user) {
+    authError.hidden = true;
+    authSection.hidden = true;
+    appShell.hidden = false;
+    accountEmail.textContent = user.email;
+    accountEmail.hidden = false;
+    logoutButton.hidden = false;
+    loadDocuments();
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const registering = mode === "register";
+    loginTab.classList.toggle("active", !registering);
+    loginTab.setAttribute("aria-pressed", String(!registering));
+    registerTab.classList.toggle("active", registering);
+    registerTab.setAttribute("aria-pressed", String(registering));
+    authSubmit.textContent = registering ? "Criar conta" : "Entrar";
+    authPassword.autocomplete = registering ? "new-password" : "current-password";
+    authPassword.minLength = registering ? 12 : 1;
+    authHelp.textContent = registering
+      ? "A senha deve ter pelo menos 12 caracteres."
+      : "Use sua senha para entrar.";
+    authError.hidden = true;
+  }
+
+  function renderDocuments() {
+    const query = documentsSearch.value.trim().toLocaleLowerCase("pt-BR");
+    const matches = savedDocuments.filter((document) =>
+      document.name.toLocaleLowerCase("pt-BR").includes(query)
+    );
+    documentsList.replaceChildren();
+    savedCount.textContent = `${savedDocuments.length} ${savedDocuments.length === 1 ? "PDF" : "PDFs"}`;
+    documentsEmpty.hidden = savedDocuments.length > 0;
+    if (savedDocuments.length > 0 && matches.length === 0) {
+      documentsEmpty.textContent = "Nenhum documento corresponde à busca.";
+      documentsEmpty.hidden = false;
+    } else if (savedDocuments.length === 0) {
+      documentsEmpty.textContent = "Nenhum PDF salvo ainda. Gere um documento para adicioná-lo à sua biblioteca.";
+    }
+
+    for (const item of matches) {
+      const row = document.createElement("article");
+      row.className = "document-item";
+      const details = document.createElement("div");
+      details.className = "document-details";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const info = document.createElement("span");
+      const date = new Date(item.createdAt).toLocaleDateString("pt-BR");
+      info.textContent = `${date} · ${item.fieldCount} ${item.fieldCount === 1 ? "campo" : "campos"}`;
+      details.append(name, info);
+
+      const actions = document.createElement("div");
+      actions.className = "document-actions";
+      const downloadButton = document.createElement("button");
+      downloadButton.className = "document-action";
+      downloadButton.type = "button";
+      downloadButton.textContent = "Baixar";
+      downloadButton.addEventListener("click", () => downloadDocument(item));
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "document-action delete-action";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Excluir";
+      deleteButton.addEventListener("click", () => deleteDocument(item));
+      actions.append(downloadButton, deleteButton);
+      row.append(details, actions);
+      documentsList.append(row);
+    }
+  }
+
+  async function loadDocuments() {
+    documentsError.hidden = true;
+    try {
+      const result = await apiRequest("/api/documents");
+      savedDocuments = result.documents;
+      renderDocuments();
+    } catch (error) {
+      documentsError.textContent = error.message;
+      documentsError.hidden = false;
+    }
+  }
+
+  async function downloadDocument(document) {
+    documentsError.hidden = true;
+    try {
+      const response = await fetch(`/api/documents/${encodeURIComponent(document.id)}/download`, {
+        credentials: "same-origin"
+      });
+      if (!response.ok) {
+        let message = "Não foi possível baixar o documento.";
+        try {
+          const body = await response.json();
+          if (body && typeof body.error === "string") message = body.error;
+        } catch {
+          // Keep the standard error when the server does not return JSON.
+        }
+        if (response.status === 401) showSignedOut();
+        throw new Error(message);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = document.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      documentsError.textContent = error.message;
+      documentsError.hidden = false;
+    }
+  }
+
+  async function deleteDocument(document) {
+    if (!window.confirm(`Excluir permanentemente "${document.name}"?`)) return;
+    documentsError.hidden = true;
+    try {
+      await apiRequest(`/api/documents/${encodeURIComponent(document.id)}`, { method: "DELETE" });
+      savedDocuments = savedDocuments.filter((item) => item.id !== document.id);
+      renderDocuments();
+    } catch (error) {
+      documentsError.textContent = error.message;
+      documentsError.hidden = false;
+    }
+  }
 
   function showError(message) {
     errorMessage.textContent = message;
@@ -306,6 +491,40 @@
     }
   }
 
+  function getDocumentFields() {
+    const groups = detectedMode === "acroform" ? formFields : overlayFields;
+    return groups.map((group) => {
+      let value = "";
+      if (group.type === "multicheck") {
+        value = group.controls.filter((control) => control.checked).map((control) => control.value).join(", ");
+      } else if (group.type === "checkbox") {
+        value = group.control.checked ? "Sim" : "Não";
+      } else if (group.control) {
+        value = group.control.value.trim();
+      }
+      return { label: group.label, value };
+    });
+  }
+
+  async function saveGeneratedDocument(bytes, name) {
+    const data = new FormData();
+    data.append("pdf", new Blob([bytes], { type: "application/pdf" }), name);
+    data.append("metadata", JSON.stringify({ name, fields: getDocumentFields() }));
+    await apiRequest("/api/documents", { method: "POST", body: data });
+  }
+
+  function downloadBytes(bytes, name) {
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function renderAcroFields(pdfDoc) {
     const groups = new Map();
     const unsupported = [];
@@ -584,6 +803,7 @@
 
   async function generatePdf() {
     clearError();
+    operationStatus.hidden = true;
     if (!originalBytes || !detectedMode) {
       showError("Adicione um PDF antes de gerar o documento.");
       return;
@@ -611,17 +831,19 @@
         await setFieldMetadata(fields, "overlay", outputPdfDocument);
       }
       const bytes = await outputPdfDocument.save();
-      const blob = new Blob([bytes], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${currentFileName.replace(/\.pdf$/i, "")}-preenchido.pdf`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const outputName = `${currentFileName.replace(/\.pdf$/i, "")}-preenchido.pdf`;
+      try {
+        await saveGeneratedDocument(bytes, outputName);
+      } catch (error) {
+        downloadBytes(bytes, outputName);
+        throw new Error(`O PDF foi gerado e baixado, mas não pôde ser salvo na sua conta. ${error.message}`);
+      }
+      downloadBytes(bytes, outputName);
+      operationStatus.textContent = "PDF salvo na sua biblioteca e baixado para o dispositivo.";
+      operationStatus.hidden = false;
+      await loadDocuments();
     } catch (error) {
-      showError("Não foi possível gerar o PDF. Confira os valores preenchidos e tente novamente.");
+      showError(error.message || "Não foi possível gerar o PDF. Confira os valores preenchidos e tente novamente.");
     } finally {
       generateButton.disabled = false;
       generateButton.innerHTML = 'Gerar PDF preenchido <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -637,11 +859,57 @@
     fieldsForm.replaceChildren();
     fieldsSection.hidden = true;
     documentStatus.hidden = true;
+    operationStatus.hidden = true;
     uploadTitle.textContent = "Arraste o PDF para cá";
     uploadSubtitle.innerHTML = 'ou <span>escolha um arquivo</span> no seu dispositivo';
     fieldCount.textContent = "";
     clearError();
   }
+
+  loginTab.addEventListener("click", () => setAuthMode("login"));
+  registerTab.addEventListener("click", () => setAuthMode("register"));
+  authForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    authError.hidden = true;
+    authSubmit.disabled = true;
+    authSubmit.textContent = authMode === "register" ? "Criando conta..." : "Entrando...";
+    try {
+      const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const result = await apiRequest(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authEmail.value, password: authPassword.value })
+      });
+      authForm.reset();
+      showSignedIn(result.user);
+    } catch (error) {
+      authError.textContent = error.message;
+      authError.hidden = false;
+    } finally {
+      authSubmit.disabled = false;
+      authSubmit.textContent = authMode === "register" ? "Criar conta" : "Entrar";
+    }
+  });
+  logoutButton.addEventListener("click", async () => {
+    logoutButton.disabled = true;
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+      showSignedOut();
+      authForm.reset();
+    } catch (error) {
+      documentsError.textContent = error.message;
+      documentsError.hidden = false;
+    } finally {
+      logoutButton.disabled = false;
+    }
+  });
+  documentsSearch.addEventListener("input", renderDocuments);
+
+  apiRequest("/api/auth/me")
+    .then((result) => showSignedIn(result.user))
+    .catch((error) => {
+      showSignedOut(error.status === 401 ? "" : error.message);
+    });
 
   input.addEventListener("change", (event) => {
     const file = event.target.files && event.target.files[0];
