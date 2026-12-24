@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: prontoflow-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-prontoflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prontoflow}
+      POSTGRES_DB: ${POSTGRES_DB:-prontoflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prontoflow} -d ${POSTGRES_DB:-prontoflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: prontoflow-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4173:4173"
+    environment:
+      NODE_ENV: production
+      PORT: 4173
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prontoflow}:${POSTGRES_PASSWORD:-prontoflow}@db:5432/${POSTGRES_DB:-prontoflow}
+      SESSION_SECRET: ${SESSION_SECRET:-change-this-32-byte-secret-in-production}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      LIBREOFFICE_BIN: /usr/bin/soffice
+    volumes:
+      - pdf_tmp:/tmp/prontoflow
+
+volumes:
+  postgres_data:
+  pdf_tmp:
