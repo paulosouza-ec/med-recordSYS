@@ -1,48 +1,40 @@
-# Prontuário PDF
+# ProntoFlow
 
-Aplicação web para detectar campos em PDFs, preenchê-los no navegador e salvar os PDFs gerados em uma biblioteca privada por usuário. O detector funciona sem LLM; a análise e o preenchimento do PDF acontecem localmente no navegador.
+Aplicação web full-stack para automação de preenchimento de prontuários médicos em `.odt` (Resumos de Alta, Descrições Cirúrgicas, etc.), eliminando redigitação de campos duplicados e padronizando prescrições de uso oral.
+
+## Stack Tecnológica
+
+- **Framework**: Next.js (App Router) + TypeScript
+- **UI**: Tailwind CSS + componentes no padrão shadcn/ui + Lucide Icons
+- **Formulários e Validação**: React Hook Form (`useFieldArray` para `medicamentos_oral`) + Zod
+- **Estado / Server State**: TanStack Query
+- **Banco de Dados & ORM**: PostgreSQL (`JSONB` para `dados_json` + índices para filtros) com **Drizzle ORM** (escolhido pela tipagem nativa de colunas `jsonb`, controle direto de queries com isolamento por `user_id` e ausência de binários nativos no container)
+- **Autenticação**: Google Identity Services (`google-auth-library`) + fallback por e-mail/senha com sessão HTTP-only assinada (`jose`)
+- **Processamento `.odt` Client-side**: `jszip` + normalizador XML próprio para `content.xml` e `styles.xml` (com abstração `DocumentProcessor` pronta para `.docx` via `docxtemplater`) + `file-saver`
+- **Infraestrutura & Testes**: Docker / Docker Compose (PostgreSQL 16 + LibreOffice headless preparado para conversão PDF futura), Vitest e Playwright.
+
+## Executar com Docker (Recomendado)
+
+```powershell
+docker compose up --build
+```
+
+Após subir o banco, aplique o schema do Drizzle:
+
+```powershell
+npx drizzle-kit push
+```
 
 ## Executar localmente
 
-Requer Node.js 20 ou superior.
-
-1. Instale as dependências:
-
-   ```powershell
-   npm install
-   ```
-
-2. Crie o arquivo de configuração e gere uma chave exclusiva de 32 bytes:
-
-   ```powershell
-   Copy-Item .env.example .env
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-   ```
-
-3. Coloque o valor gerado em `DATA_ENCRYPTION_KEY` no `.env`. Mantenha essa chave privada; sem ela, os PDFs e os metadados salvos não podem ser recuperados.
-
-Se o diretório `DATA_DIR` já tiver contas ou documentos, restaure a chave original em vez de gerar outra. Uma chave diferente impede que os dados existentes sejam localizados ou descriptografados.
-
-4. Inicie o servidor e abra `http://127.0.0.1:4173`:
-
-   ```powershell
-   npm start
-   ```
-
-Os dados persistentes ficam em `DATA_DIR` (por padrão, `./data`). Cada conta acessa somente seus próprios documentos. O PDF preenchido é baixado e salvo automaticamente após a geração; PDFs e metadados dos campos são criptografados antes de serem gravados no SQLite.
-
-## Entrar com Google
-
-Para habilitar o botão Google, crie um cliente OAuth do tipo **Aplicativo da Web** no Google Cloud Console. Adicione a origem exata do app (por exemplo, `http://127.0.0.1:4173` para desenvolvimento) às origens JavaScript autorizadas e defina o ID do cliente em `GOOGLE_CLIENT_ID` no `.env`. O servidor valida o token de identidade e só aceita contas com e-mail verificado. Sem essa configuração, o acesso por e-mail e senha continua disponível.
-
-## Hospedagem privada
-
-Configure `NODE_ENV=production`, `APP_ORIGIN` com a URL HTTPS pública exata, `DATA_ENCRYPTION_KEY` como segredo do host e `DATA_DIR` em um volume persistente. Use TLS em um proxy reverso confiável; defina `TRUST_PROXY=1` somente quando o servidor estiver atrás desse proxy. Faça backups protegidos do banco e mantenha uma cópia segura da chave separada do volume. A chave não pode ser recuperada pelo sistema se for perdida.
-
-O cadastro é aberto e os documentos são privados por conta. Não use dados médicos reais em uma hospedagem sem HTTPS, controle de acesso ao host, armazenamento persistente e backups seguros configurados.
+1. Instale as dependências: `npm install`
+2. Configure o `.env` com `DATABASE_URL`, `SESSION_SECRET` e `GOOGLE_CLIENT_ID`.
+3. Aplique o schema no PostgreSQL: `npm run db:push`
+4. Inicie o servidor: `npm run dev` (acesse `http://127.0.0.1:4173`).
 
 ## Verificação
 
-```powershell
-npm test
-```
+- Testes unitários (parser `.odt`, loop de prescrição, validações): `npm test`
+- Checagem de tipos: `npm run typecheck`
+- Build de produção: `npm run build`
+- Testes E2E (com servidor ativo): `npm run test:e2e`
