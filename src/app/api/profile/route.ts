@@ -9,7 +9,9 @@ const profileUpdateSchema = z.object({
   crm: z.string().trim().max(40).default(""),
   assinaturaExtenso: z.string().trim().max(200).default(""),
   equipePadrao: z.record(z.string(), z.string().optional()).default({}),
-  customPresets: z.record(z.string(), z.string()).default({}),
+  customPresets: z
+    .record(z.string(), z.union([z.string(), z.array(z.string())]))
+    .default({}),
   snippetsPersonalizados: z
     .array(
       z.object({
@@ -57,6 +59,19 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const parsed = profileUpdateSchema.parse(body);
 
+    const normalizedCustomPresets: Record<string, string[]> = {};
+    for (const [key, rawVal] of Object.entries(parsed.customPresets)) {
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
+      const values = Array.isArray(rawVal) ? rawVal : [rawVal];
+      const unique = Array.from(
+        new Set(values.map((v) => v.trim()).filter(Boolean))
+      );
+      if (unique.length > 0) {
+        normalizedCustomPresets[cleanKey] = unique;
+      }
+    }
+
     const db = getDb();
     const existing = await db
       .select({ id: doctorProfiles.id })
@@ -71,7 +86,7 @@ export async function PUT(request: Request) {
           crm: parsed.crm,
           assinaturaExtenso: parsed.assinaturaExtenso,
           equipePadrao: parsed.equipePadrao,
-          customPresets: parsed.customPresets,
+          customPresets: normalizedCustomPresets,
           snippetsPersonalizados: parsed.snippetsPersonalizados,
           updatedAt: new Date(),
         })
@@ -88,7 +103,7 @@ export async function PUT(request: Request) {
         crm: parsed.crm,
         assinaturaExtenso: parsed.assinaturaExtenso,
         equipePadrao: parsed.equipePadrao,
-        customPresets: parsed.customPresets,
+        customPresets: normalizedCustomPresets,
         snippetsPersonalizados: parsed.snippetsPersonalizados,
       })
       .returning();

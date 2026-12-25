@@ -356,7 +356,7 @@ export function TemplateManager({
                         variant={isSelected ? "default" : "outline"}
                         onClick={() => onSelectTemplate(tpl.id)}
                       >
-                        {isSelected ? "Em uso" : "Usar modelo"}
+                        {isSelected ? "Nova instância" : "Usar modelo"}
                       </Button>
                       <Button
                         type="button"

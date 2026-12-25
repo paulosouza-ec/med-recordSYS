@@ -80,7 +80,7 @@ export const doctorProfiles = pgTable("doctor_profiles", {
   crm: text("crm").notNull().default(""),
   assinaturaExtenso: text("assinatura_extenso").notNull().default(""),
   equipePadrao: jsonb("equipe_padrao").$type<EquipePadrao>().notNull().default({}),
-  customPresets: jsonb("custom_presets").$type<Record<string, string>>().notNull().default({}),
+  customPresets: jsonb("custom_presets").$type<Record<string, string | string[]>>().notNull().default({}),
   snippetsPersonalizados: jsonb("snippets_personalizados")
     .$type<MedicationSnippet[]>()
     .notNull()

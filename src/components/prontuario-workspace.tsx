@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { saveAs } from "file-saver";
@@ -17,7 +17,6 @@ import {
   LogOut,
   Stethoscope,
   UserCheck,
-  Wand2,
 } from "lucide-react";
 import type { TemplateFieldSchema } from "@/db/schema";
 import { getDocumentProcessor } from "@/lib/documents";
@@ -53,6 +52,195 @@ interface ProntuarioWorkspaceProps {
 }
 
 type ActiveTab = "fill" | "history" | "templates" | "profile" | "about";
+
+const NAME_BINDINGS = new Set([
+  "assinatura",
+  "assinatura_extenso",
+  "cirurgiao",
+  "auxiliar_1",
+  "auxiliar_2",
+  "anestesista",
+]);
+
+function getFieldSuggestions(
+  field: TemplateFieldSchema,
+  profile: DoctorProfileData | undefined,
+  selectedTemplateId: string,
+  uppercaseNames: boolean
+): string[] {
+  if (!profile || field.type === "date") return [];
+
+  const results: string[] = [];
+  const seen = new Set<string>();
+
+  function pushVal(raw: string | string[] | undefined) {
+    if (!raw) return;
+    const arr = Array.isArray(raw) ? raw : [raw];
+    for (const item of arr) {
+      let trimmed = typeof item === "string" ? item.trim() : "";
+      if (!trimmed) continue;
+      const isNameField =
+        (field.profileField && NAME_BINDINGS.has(field.profileField)) ||
+        NAME_BINDINGS.has(field.key.toLowerCase());
+      if (uppercaseNames && isNameField) {
+        trimmed = trimmed.toUpperCase();
+      }
+      if (!seen.has(trimmed)) {
+        seen.add(trimmed);
+        results.push(trimmed);
+      }
+    }
+  }
+
+  const standardMap: Record<string, string | undefined> = {
+    crm: profile.crm,
+    assinatura: profile.assinaturaExtenso,
+    assinatura_extenso: profile.assinaturaExtenso,
+    cirurgiao: profile.equipePadrao?.cirurgiao,
+    auxiliar_1: profile.equipePadrao?.auxiliar_1,
+    auxiliar_2: profile.equipePadrao?.auxiliar_2,
+    anestesista: profile.equipePadrao?.anestesista,
+  };
+
+  if (selectedTemplateId) {
+    pushVal(profile.customPresets?.[`${selectedTemplateId}:${field.key}`]);
+  }
+  pushVal(profile.customPresets?.[field.key]);
+  pushVal(profile.customPresets?.[field.key.toLowerCase()]);
+
+  if (field.profileField) {
+    pushVal(standardMap[field.profileField]);
+  }
+  pushVal(standardMap[field.key]);
+  pushVal(standardMap[field.key.toLowerCase()]);
+
+  return results;
+}
+
+function SuggestibleField({
+  id,
+  field,
+  registration,
+  currentValue,
+  suggestions,
+  onSelectSuggestion,
+}: {
+  id: string;
+  field: TemplateFieldSchema;
+  registration: UseFormRegisterReturn;
+  currentValue: string;
+  suggestions: string[];
+  onSelectSuggestion: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const query = currentValue.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!query) return suggestions;
+    return suggestions.filter((s) => s.toLowerCase().includes(query));
+  }, [suggestions, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const showDropdown =
+    open &&
+    filtered.length > 0 &&
+    !(filtered.length === 1 && filtered[0] === currentValue);
+
+  function handleKeyDown(
+    e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) {
+    if (!showDropdown) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % filtered.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev <= 0 ? filtered.length - 1 : prev - 1));
+    } else if (e.key === "Enter" && activeIndex >= 0 && filtered[activeIndex]) {
+      e.preventDefault();
+      onSelectSuggestion(filtered[activeIndex]);
+      setOpen(false);
+      setActiveIndex(-1);
+    } else if (e.key === "Escape") {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  }
+
+  const sharedProps = {
+    id,
+    name: registration.name,
+    ref: registration.ref,
+    placeholder: `Preencher ${field.label.toLowerCase()}...`,
+    autoComplete: "off",
+    onFocus: () => {
+      if (suggestions.length > 0) {
+        setOpen(true);
+        setActiveIndex(-1);
+      }
+    },
+    onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      registration.onBlur(e);
+      setOpen(false);
+      setActiveIndex(-1);
+    },
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      registration.onChange(e);
+      if (suggestions.length > 0) {
+        setOpen(true);
+        setActiveIndex(-1);
+      }
+    },
+    onKeyDown: handleKeyDown,
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      {field.type === "textarea" ? (
+        <Textarea {...sharedProps} />
+      ) : (
+        <Input
+          {...sharedProps}
+          type={field.type === "date" ? "date" : "text"}
+        />
+      )}
+
+      {showDropdown && (
+        <div className="absolute left-0 right-0 z-30 mt-1 max-h-44 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
+          {filtered.map((item, idx) => (
+            <button
+              key={item}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onSelectSuggestion(item);
+                setOpen(false);
+                setActiveIndex(-1);
+              }}
+              className={`flex w-full items-center rounded-sm px-2.5 py-1.5 text-left text-xs transition hover:bg-accent hover:text-accent-foreground ${
+                idx === activeIndex ? "bg-accent font-medium text-accent-foreground" : ""
+              }`}
+            >
+              <span className="truncate">{item}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binary = atob(base64);
@@ -218,62 +406,6 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
     if (camposSchema.length === 0) return [];
     return validateBeforeExport(watchedCampos || {}, camposSchema);
   }, [watchedCampos, camposSchema]);
-
-  function applyDoctorProfile() {
-    if (!profile) return;
-    const keyMap: Record<string, string | undefined> = {
-      crm: profile.crm,
-      assinatura: profile.assinaturaExtenso,
-      assinatura_extenso: profile.assinaturaExtenso,
-      cirurgiao: profile.equipePadrao?.cirurgiao,
-      auxiliar_1: profile.equipePadrao?.auxiliar_1,
-      auxiliar_2: profile.equipePadrao?.auxiliar_2,
-      anestesista: profile.equipePadrao?.anestesista,
-      ...(profile.customPresets || {}),
-    };
-
-    const uppercaseNames = Boolean(getValues("normalizar_caixa_alta"));
-    const nameBindings = new Set([
-      "assinatura",
-      "assinatura_extenso",
-      "cirurgiao",
-      "auxiliar_1",
-      "auxiliar_2",
-      "anestesista",
-    ]);
-
-    let appliedCount = 0;
-    for (const field of camposSchema) {
-      const boundKey = field.profileField;
-      const scopedCustom =
-        profile.customPresets?.[`${selectedTemplateId}:${field.key}`];
-      const match =
-        scopedCustom ??
-        (boundKey ? keyMap[boundKey] : undefined) ??
-        keyMap[field.key] ??
-        keyMap[field.key.toLowerCase()];
-      if (match && match.trim()) {
-        let finalVal = match.trim();
-        const isNameField =
-          (boundKey && nameBindings.has(boundKey)) ||
-          nameBindings.has(field.key.toLowerCase());
-        if (uppercaseNames && isNameField) {
-          finalVal = finalVal.toUpperCase();
-        }
-        setValue(`campos.${field.key}`, finalVal, {
-          shouldDirty: true,
-          shouldTouch: true,
-        });
-        appliedCount += 1;
-      }
-    }
-    setStatusMessage(
-      appliedCount > 0
-        ? `Perfil médico aplicado em ${appliedCount} campo(s).`
-        : "Nenhum campo do modelo atual corresponde ao perfil médico."
-    );
-    setTimeout(() => setStatusMessage(null), 3000);
-  }
 
   const saveAndExportMutation = useMutation({
     mutationFn: async (values: ProntuarioFormValues) => {
@@ -494,9 +626,36 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
             templates={templates}
             selectedTemplateId={selectedTemplateId}
             onSelectTemplate={(id) => {
+              const targetDraftKey = `prontoflow_draft:${user.userId}:${id}`;
+              try {
+                localStorage.removeItem(targetDraftKey);
+              } catch {}
+
               const tpl = templates.find((t) => t.id === id);
+              const nextVersion = tpl?.versaoAtual || 1;
+
+              const emptyCampos: Record<string, string> = {};
+              for (const field of tpl?.latestVersion?.camposSchema || []) {
+                emptyCampos[field.key] = "";
+              }
+              for (const key of Object.keys(getValues("campos") || {})) {
+                if (!(key in emptyCampos)) {
+                  emptyCampos[key] = "";
+                }
+              }
+
+              setDraftRestored(false);
+              setEditingId(null);
               setSelectedTemplateId(id);
-              if (tpl) setSelectedVersion(tpl.versaoAtual);
+              setSelectedVersion(nextVersion);
+              reset({
+                templateId: id,
+                templateVersao: nextVersion,
+                campos: emptyCampos,
+                medicamentos_oral: [],
+                normalizar_caixa_alta: true,
+              });
+              setStatusMessage(null);
               setActiveTab("fill");
             }}
           />
@@ -572,15 +731,6 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={applyDoctorProfile}
-                      >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        Aplicar Perfil Médico
-                      </Button>
                       <Button
                         type="button"
                         size="sm"
@@ -663,20 +813,24 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                               </div>
                             </div>
 
-                            {field.type === "textarea" ? (
-                              <Textarea
-                                id={`campo-${field.key}`}
-                                {...register(`campos.${field.key}`)}
-                                placeholder={`Preencher ${field.label.toLowerCase()}...`}
-                              />
-                            ) : (
-                              <Input
-                                id={`campo-${field.key}`}
-                                type={field.type === "date" ? "date" : "text"}
-                                {...register(`campos.${field.key}`)}
-                                placeholder={`Preencher ${field.label.toLowerCase()}...`}
-                              />
-                            )}
+                            <SuggestibleField
+                              id={`campo-${field.key}`}
+                              field={field}
+                              registration={register(`campos.${field.key}`)}
+                              currentValue={watchedCampos?.[field.key] || ""}
+                              suggestions={getFieldSuggestions(
+                                field,
+                                profile,
+                                selectedTemplateId,
+                                Boolean(watchedUppercase)
+                              )}
+                              onSelectSuggestion={(val) => {
+                                setValue(`campos.${field.key}`, val, {
+                                  shouldDirty: true,
+                                  shouldTouch: true,
+                                });
+                              }}
+                            />
                           </div>
                         );
                       })}
