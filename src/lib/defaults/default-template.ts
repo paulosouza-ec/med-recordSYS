@@ -37,6 +37,8 @@ const DEFAULT_MEDICOS = [
   "RENATO LEAL/ RODOLFO FARIAS + RESIDENTES",
 ];
 
+const DEFAULT_DIAG_CID10 = ["Z54.0"];
+
 let cachedOdtData: {
   base64: string;
   camposSchema: Awaited<
@@ -89,11 +91,10 @@ export async function ensureDefaultTemplateForUser(userId: string): Promise<void
     )
     .limit(1);
 
+  const odt = await getDefaultOdtData();
   let templateId = existing[0]?.id;
 
   if (!templateId) {
-    const odt = await getDefaultOdtData();
-
     const [createdTemplate] = await db
       .insert(templates)
       .values({
@@ -118,10 +119,42 @@ export async function ensureDefaultTemplateForUser(userId: string): Promise<void
     });
 
     templateId = createdTemplate.id;
+  } else {
+    const existingV1 = await db
+      .select({
+        id: templateVersions.id,
+        conteudoBase64: templateVersions.conteudoBase64,
+        nomeArquivo: templateVersions.nomeArquivo,
+      })
+      .from(templateVersions)
+      .where(
+        and(
+          eq(templateVersions.templateId, templateId),
+          eq(templateVersions.versao, 1)
+        )
+      )
+      .limit(1);
+
+    if (
+      existingV1[0] &&
+      existingV1[0].nomeArquivo === DEFAULT_TEMPLATE_FILENAME &&
+      existingV1[0].conteudoBase64 !== odt.base64
+    ) {
+      await db
+        .update(templateVersions)
+        .set({
+          conteudoBase64: odt.base64,
+          camposSchema: odt.camposSchema,
+          temPrescricao: odt.temPrescricao,
+        })
+        .where(eq(templateVersions.id, existingV1[0].id));
+    }
   }
 
   const surgeonKey = `${templateId}:nm_cirurgiao`;
   const medicoKey = `${templateId}:medico`;
+  const medicoResponsavelKey = `${templateId}:medico_responsavel`;
+  const diagCidKey = `${templateId}:diag_cid10`;
 
   const existingProfile = await db
     .select()
@@ -133,8 +166,10 @@ export async function ensureDefaultTemplateForUser(userId: string): Promise<void
     const currentPresets = existingProfile[0].customPresets || {};
     const needsSurgeon = !currentPresets[surgeonKey];
     const needsMedico = !currentPresets[medicoKey];
+    const needsMedicoResp = !currentPresets[medicoResponsavelKey];
+    const needsDiagCid = !currentPresets[diagCidKey];
 
-    if (needsSurgeon || needsMedico) {
+    if (needsSurgeon || needsMedico || needsMedicoResp || needsDiagCid) {
       await db
         .update(doctorProfiles)
         .set({
@@ -142,6 +177,8 @@ export async function ensureDefaultTemplateForUser(userId: string): Promise<void
             ...currentPresets,
             ...(needsSurgeon ? { [surgeonKey]: DEFAULT_SURGEONS } : {}),
             ...(needsMedico ? { [medicoKey]: DEFAULT_MEDICOS } : {}),
+            ...(needsMedicoResp ? { [medicoResponsavelKey]: DEFAULT_MEDICOS } : {}),
+            ...(needsDiagCid ? { [diagCidKey]: DEFAULT_DIAG_CID10 } : {}),
           },
           updatedAt: new Date(),
         })
@@ -156,6 +193,8 @@ export async function ensureDefaultTemplateForUser(userId: string): Promise<void
       customPresets: {
         [surgeonKey]: DEFAULT_SURGEONS,
         [medicoKey]: DEFAULT_MEDICOS,
+        [medicoResponsavelKey]: DEFAULT_MEDICOS,
+        [diagCidKey]: DEFAULT_DIAG_CID10,
       },
       snippetsPersonalizados: [],
     });

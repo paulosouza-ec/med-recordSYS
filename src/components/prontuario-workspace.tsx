@@ -213,7 +213,11 @@ function SuggestibleField({
       ) : (
         <Input
           {...sharedProps}
-          type={field.type === "date" ? "date" : "text"}
+          type={
+            field.type === "date" || /^(dt_|data_)/i.test(field.key)
+              ? "date"
+              : "text"
+          }
         />
       )}
 
@@ -240,6 +244,45 @@ function SuggestibleField({
       )}
     </div>
   );
+}
+
+const FRIENDLY_FIELD_LABELS: Record<string, string> = {
+  nome_pct: "Nome do paciente",
+  nm_cirurgiao: "Nome do cirurgião",
+  medico_responsavel: "Médico responsável",
+  medico: "Médico",
+  dt_alta: "Data da alta",
+  data_alta: "Data da alta",
+  dt_admissao: "Data de Admissão",
+  dt_internacao: "Data da internação",
+  data_admissao: "Data de Admissão",
+  dt_cirurgia: "Data da cirurgia",
+  data_cirurgia: "Data da cirurgia",
+  diag_cid10: "Diagnóstico (CID-10)",
+  dias_afast: "Dias de afastamento",
+  registro: "Registro",
+  procedimento: "Procedimento",
+  cirurgiao: "Cirurgião",
+  nm_auxiliar: "Auxiliar",
+  auxiliar_1: "1º Auxiliar",
+  auxiliar_2: "2º Auxiliar",
+  anestesista: "Anestesista",
+  n_serie: "Número da série",
+  n_carteira_prof: "Número da Carteira Profissional",
+  crm: "CRM",
+  assinatura_extenso: "Assinatura por extenso",
+};
+
+function getFriendlyFieldLabel(key: string, fallbackLabel: string): string {
+  return FRIENDLY_FIELD_LABELS[key.toLowerCase()] || fallbackLabel;
+}
+
+function getTodayLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function base64ToArrayBuffer(base64: string): ArrayBuffer {
@@ -337,6 +380,13 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
       setValue("templateVersao", selectedVersion);
     }
   }, [selectedTemplateId, selectedVersion, setValue]);
+
+  useEffect(() => {
+    if (editingId) return;
+    if (camposSchema.some((f) => f.key === "dt_alta") && !getValues("campos.dt_alta")) {
+      setValue("campos.dt_alta", getTodayLocalIsoDate());
+    }
+  }, [camposSchema, editingId, getValues, setValue]);
 
   const draftStorageKey = selectedTemplateId
     ? `prontoflow_draft:${user.userId}:${selectedTemplateId}`
@@ -520,7 +570,8 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
 
     const emptyCampos: Record<string, string> = {};
     for (const field of camposSchema) {
-      emptyCampos[field.key] = "";
+      emptyCampos[field.key] =
+        field.key === "dt_alta" ? getTodayLocalIsoDate() : "";
     }
     for (const key of Object.keys(getValues("campos") || {})) {
       if (!(key in emptyCampos)) {
@@ -636,7 +687,8 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
 
               const emptyCampos: Record<string, string> = {};
               for (const field of tpl?.latestVersion?.camposSchema || []) {
-                emptyCampos[field.key] = "";
+                emptyCampos[field.key] =
+                  field.key === "dt_alta" ? getTodayLocalIsoDate() : "";
               }
               for (const key of Object.keys(getValues("campos") || {})) {
                 if (!(key in emptyCampos)) {
@@ -787,8 +839,14 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                   </CardHeader>
                   <CardContent>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {camposSchema.map((field) => {
+                      {camposSchema
+                        .filter((field) => field.key !== "dias_afast_ext")
+                        .map((field) => {
                         const isWide = field.type === "textarea";
+                        const displayLabel = getFriendlyFieldLabel(
+                          field.key,
+                          field.label
+                        );
                         return (
                           <div
                             key={field.key}
@@ -796,7 +854,7 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                           >
                             <div className="flex items-center justify-between gap-2">
                               <Label htmlFor={`campo-${field.key}`}>
-                                {field.label}
+                                {displayLabel}
                                 {field.required && (
                                   <span className="text-destructive ml-1">*</span>
                                 )}

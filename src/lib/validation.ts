@@ -86,10 +86,81 @@ const UPPERCASE_NAME_KEYS = new Set([
   "assinatura_extenso",
 ]);
 
+export function numberToPortugueseWords(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "";
+  const n = Math.floor(value);
+  if (n === 0) return "zero";
+  if (n === 100) return "cem";
+
+  const units = [
+    "",
+    "um",
+    "dois",
+    "três",
+    "quatro",
+    "cinco",
+    "seis",
+    "sete",
+    "oito",
+    "nove",
+  ];
+  const teens = [
+    "dez",
+    "onze",
+    "doze",
+    "treze",
+    "quatorze",
+    "quinze",
+    "dezesseis",
+    "dezessete",
+    "dezoito",
+    "dezenove",
+  ];
+  const tens = [
+    "",
+    "",
+    "vinte",
+    "trinta",
+    "quarenta",
+    "cinquenta",
+    "sessenta",
+    "setenta",
+    "oitenta",
+    "noventa",
+  ];
+  const hundreds = [
+    "",
+    "cento",
+    "duzentos",
+    "trezentos",
+    "quatrocentos",
+    "quinhentos",
+    "seiscentos",
+    "setecentos",
+    "oitocentos",
+    "novecentos",
+  ];
+
+  if (n < 10) return units[n];
+  if (n < 20) return teens[n - 10];
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const u = n % 10;
+    return u === 0 ? tens[t] : `${tens[t]} e ${units[u]}`;
+  }
+  if (n < 1000) {
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    return rem === 0 ? hundreds[h] : `${hundreds[h]} e ${numberToPortugueseWords(rem)}`;
+  }
+  return String(n);
+}
+
 /**
  * Normalizes field values before export/save:
  * - Optional uppercase for patient/team names
  * - Consistent DD/MM/YYYY formatting for date fields in the ODT output
+ * - Auto-computes `dias_afast_ext` from `dias_afast`
  */
 export function normalizeCamposForExport(
   campos: Record<string, string>,
@@ -104,10 +175,17 @@ export function normalizeCamposForExport(
     if (uppercaseNames && UPPERCASE_NAME_KEYS.has(key.toLowerCase())) {
       val = val.toUpperCase();
     }
-    if (typeByKey.get(key) === "date" && val) {
+    if ((typeByKey.get(key) === "date" || /^(dt_|data_)/i.test(key)) && val) {
       val = formatDateBr(val);
     }
     normalized[key] = val;
+  }
+
+  const diasAfastRaw = (normalized.dias_afast ?? "").trim();
+  if (diasAfastRaw && /^\d+$/.test(diasAfastRaw)) {
+    normalized.dias_afast_ext = numberToPortugueseWords(Number(diasAfastRaw));
+  } else {
+    normalized.dias_afast_ext = "";
   }
 
   return normalized;
@@ -126,6 +204,7 @@ export function validateBeforeExport(
   const warnings: PreExportWarning[] = [];
 
   for (const field of schema) {
+    if (field.key === "dias_afast_ext") continue;
     const val = (campos[field.key] ?? "").trim();
     if (field.required && !val) {
       warnings.push({
