@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   FilePlus2,
+  HelpCircle,
   History,
   Layers,
   LogOut,
@@ -32,6 +33,7 @@ import { DocumentPreviewModal } from "./document-preview-modal";
 import { TemplateManager, type TemplateListItem } from "./template-manager";
 import { DoctorProfilePanel, type DoctorProfileData } from "./doctor-profile-panel";
 import { HistoryPanel, type ProntuarioHistoryItem } from "./history-panel";
+import { AboutPanel } from "./about-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,7 +52,7 @@ interface ProntuarioWorkspaceProps {
   onLogout: () => void;
 }
 
-type ActiveTab = "fill" | "history" | "templates" | "profile";
+type ActiveTab = "fill" | "history" | "templates" | "profile" | "about";
 
 function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binary = atob(base64);
@@ -451,6 +453,15 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
               <UserCheck className="h-4 w-4" />
               Perfil
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === "about" ? "default" : "ghost"}
+              onClick={() => setActiveTab("about")}
+            >
+              <HelpCircle className="h-4 w-4" />
+              Sobre
+            </Button>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -491,6 +502,8 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
             onDuplicate={handleDuplicate}
           />
         )}
+
+        {activeTab === "about" && <AboutPanel />}
 
         {activeTab === "fill" && (
           <div className="space-y-5">

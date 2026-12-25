@@ -8,8 +8,10 @@ import {
   Download,
   FileEdit,
   History,
+  Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import type { ProntuarioDadosJson } from "@/db/schema";
 import { getDocumentProcessor } from "@/lib/documents";
@@ -62,7 +64,15 @@ export function HistoryPanel({
   const [templateId, setTemplateId] = useState("");
   const [dataInicio, setDataInicio] = useState("");
   const [dataFim, setDataFim] = useState("");
+  const [customFilters, setCustomFilters] = useState<
+    Array<{ key: string; label: string; value: string }>
+  >([]);
+  const [filterKey, setFilterKey] = useState("");
+  const [filterVal, setFilterVal] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const selectedTemplate = templates.find((t) => t.id === templateId);
+  const templateKeys = selectedTemplate?.latestVersion?.camposSchema || [];
 
   const queryParams = new URLSearchParams();
   if (nomePct) queryParams.set("nome_pct", nomePct);
@@ -70,6 +80,31 @@ export function HistoryPanel({
   if (templateId) queryParams.set("templateId", templateId);
   if (dataInicio) queryParams.set("dataInicio", dataInicio);
   if (dataFim) queryParams.set("dataFim", dataFim);
+  if (customFilters.length > 0) {
+    queryParams.set(
+      "camposFilter",
+      JSON.stringify(customFilters.map((f) => ({ key: f.key, value: f.value })))
+    );
+  }
+
+  function handleAddCustomFilter() {
+    const k = filterKey.trim();
+    const v = filterVal.trim();
+    if (!k || !v) return;
+    const label = templateKeys.find((f) => f.key === k)?.label || k;
+    setCustomFilters((prev) => {
+      const exists = prev.some((p) => p.key === k);
+      if (exists) {
+        return prev.map((p) => (p.key === k ? { key: k, label, value: v } : p));
+      }
+      return [...prev, { key: k, label, value: v }];
+    });
+    setFilterVal("");
+  }
+
+  function handleRemoveCustomFilter(keyToRemove: string) {
+    setCustomFilters((prev) => prev.filter((f) => f.key !== keyToRemove));
+  }
 
   const { data, isLoading } = useQuery<{ prontuarios: ProntuarioHistoryItem[] }>({
     queryKey: ["prontuarios", queryParams.toString()],
@@ -151,7 +186,14 @@ export function HistoryPanel({
               <Label className="text-xs">Modelo</Label>
               <select
                 value={templateId}
-                onChange={(e) => setTemplateId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setTemplateId(nextId);
+                  setCustomFilters([]);
+                  const nextTpl = templates.find((t) => t.id === nextId);
+                  setFilterKey(nextTpl?.latestVersion?.camposSchema[0]?.key || "");
+                  setFilterVal("");
+                }}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">Todos os modelos</option>
@@ -178,6 +220,81 @@ export function HistoryPanel({
                 onChange={(e) => setDataFim(e.target.value)}
               />
             </div>
+          </div>
+
+          {/* Minimalist per-template key filters */}
+          <div className="mt-3 pt-3 border-t flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              Filtrar por chave:
+            </span>
+            {!templateId ? (
+              <span className="text-xs italic text-muted-foreground">
+                Selecione um modelo acima para filtrar por suas chaves{" "}
+                <code>{"{{...}}"}</code>.
+              </span>
+            ) : templateKeys.length === 0 ? (
+              <span className="text-xs italic text-muted-foreground">
+                Este modelo não possui chaves cadastradas.
+              </span>
+            ) : (
+              <>
+                <select
+                  aria-label="Chave do modelo para filtrar"
+                  value={filterKey}
+                  onChange={(e) => setFilterKey(e.target.value)}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {templateKeys.map((f) => (
+                    <option key={f.key} value={f.key}>
+                      {f.label} ({`{{${f.key}}}`})
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  value={filterVal}
+                  onChange={(e) => setFilterVal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomFilter();
+                    }
+                  }}
+                  placeholder="Contém..."
+                  className="h-8 w-40 text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 px-2.5 text-xs"
+                  disabled={!filterKey || !filterVal.trim()}
+                  onClick={handleAddCustomFilter}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Filtro
+                </Button>
+              </>
+            )}
+
+            {customFilters.map((cf) => (
+              <Badge
+                key={cf.key}
+                variant="secondary"
+                className="gap-1 pl-2.5 pr-1 py-1 text-xs"
+              >
+                <span>
+                  {cf.label}: <strong>{cf.value}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCustomFilter(cf.key)}
+                  className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                  aria-label={`Remover filtro ${cf.label}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))}
           </div>
         </CardContent>
       </Card>

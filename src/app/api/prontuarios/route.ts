@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, gte, ilike, lte, SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lte, sql, SQL } from "drizzle-orm";
 import { getDb, prontuarios, templates, templateVersions } from "@/db";
 import { requireSessionUser } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
@@ -15,6 +15,7 @@ export async function GET(request: Request) {
     const templateId = searchParams.get("templateId")?.trim() || "";
     const dataInicio = searchParams.get("dataInicio")?.trim() || "";
     const dataFim = searchParams.get("dataFim")?.trim() || "";
+    const camposFilterRaw = searchParams.get("camposFilter")?.trim() || "";
 
     const conditions: SQL[] = [eq(prontuarios.userId, user.userId)];
 
@@ -32,6 +33,27 @@ export async function GET(request: Request) {
     }
     if (dataFim) {
       conditions.push(lte(prontuarios.createdAt, new Date(`${dataFim}T23:59:59.999Z`)));
+    }
+    if (camposFilterRaw) {
+      try {
+        const parsedFilters = JSON.parse(camposFilterRaw) as Array<{
+          key?: string;
+          value?: string;
+        }>;
+        if (Array.isArray(parsedFilters)) {
+          for (const f of parsedFilters) {
+            const k = typeof f.key === "string" ? f.key.trim() : "";
+            const v = typeof f.value === "string" ? f.value.trim() : "";
+            if (k && v && /^[a-zA-Z0-9_.\-]+$/.test(k)) {
+              conditions.push(
+                sql`${prontuarios.dadosJson}->'campos'->>${k} ILIKE ${`%${v}%`}`
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed camposFilter JSON
+      }
     }
 
     const db = getDb();
