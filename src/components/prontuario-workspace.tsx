@@ -385,10 +385,21 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
     setEditingId(null);
     const tpl = templates.find((t) => t.id === selectedTemplateId);
     if (tpl) setSelectedVersion(tpl.versaoAtual);
+
+    const emptyCampos: Record<string, string> = {};
+    for (const field of camposSchema) {
+      emptyCampos[field.key] = "";
+    }
+    for (const key of Object.keys(getValues("campos") || {})) {
+      if (!(key in emptyCampos)) {
+        emptyCampos[key] = "";
+      }
+    }
+
     reset({
       templateId: selectedTemplateId,
       templateVersao: tpl?.versaoAtual || 1,
-      campos: {},
+      campos: emptyCampos,
       medicamentos_oral: [],
       normalizar_caixa_alta: true,
     });
