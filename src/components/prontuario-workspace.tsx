@@ -69,6 +69,7 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
   const [selectedVersion, setSelectedVersion] = useState<number>(1);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   const { data: templatesData } = useQuery<{ templates: TemplateListItem[] }>({
     queryKey: ["templates"],
@@ -147,8 +148,70 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
     }
   }, [selectedTemplateId, selectedVersion, setValue]);
 
+  const draftStorageKey = selectedTemplateId
+    ? `prontoflow_draft:${user.userId}:${selectedTemplateId}`
+    : "";
+
+  // Restore auto-saved draft from localStorage when switching to a template (new record mode)
+  useEffect(() => {
+    if (!draftStorageKey || editingId) return;
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (!raw) {
+        setDraftRestored(false);
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<ProntuarioFormValues>;
+      const hasCampos =
+        parsed.campos &&
+        Object.values(parsed.campos).some((v) => typeof v === "string" && v.trim() !== "");
+      const hasMeds =
+        Array.isArray(parsed.medicamentos_oral) && parsed.medicamentos_oral.length > 0;
+
+      if (hasCampos || hasMeds) {
+        reset({
+          templateId: selectedTemplateId,
+          templateVersao: selectedVersion,
+          campos: parsed.campos || {},
+          medicamentos_oral: parsed.medicamentos_oral || [],
+          normalizar_caixa_alta: parsed.normalizar_caixa_alta ?? true,
+        });
+        setDraftRestored(true);
+      }
+    } catch {
+      // Ignore malformed draft
+    }
+  }, [draftStorageKey, editingId, selectedTemplateId, selectedVersion, reset]);
+
   // Run live pre-export checks as derived state
   const watchedCampos = watch("campos");
+  const watchedMeds = watch("medicamentos_oral");
+  const watchedUppercase = watch("normalizar_caixa_alta");
+
+  // Auto-save draft to localStorage while typing
+  useEffect(() => {
+    if (!draftStorageKey || editingId) return;
+    const hasCampos =
+      watchedCampos &&
+      Object.values(watchedCampos).some((v) => typeof v === "string" && v.trim() !== "");
+    const hasMeds = Array.isArray(watchedMeds) && watchedMeds.length > 0;
+
+    try {
+      if (hasCampos || hasMeds) {
+        localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            campos: watchedCampos || {},
+            medicamentos_oral: watchedMeds || [],
+            normalizar_caixa_alta: watchedUppercase ?? true,
+            updatedAt: Date.now(),
+          })
+        );
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [draftStorageKey, editingId, watchedCampos, watchedMeds, watchedUppercase]);
   const warnings = useMemo(() => {
     if (camposSchema.length === 0) return [];
     return validateBeforeExport(watchedCampos || {}, camposSchema);
@@ -260,6 +323,12 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
       return { saved: saved.prontuario, filename };
     },
     onSuccess: ({ saved, filename }) => {
+      if (draftStorageKey) {
+        try {
+          localStorage.removeItem(draftStorageKey);
+        } catch {}
+      }
+      setDraftRestored(false);
       setEditingId(saved.id);
       queryClient.invalidateQueries({ queryKey: ["prontuarios"] });
       setStatusMessage(`Prontuário salvo e baixado: ${filename}`);
@@ -305,6 +374,12 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
   }
 
   function handleNewBlank() {
+    if (draftStorageKey) {
+      try {
+        localStorage.removeItem(draftStorageKey);
+      } catch {}
+    }
+    setDraftRestored(false);
     setEditingId(null);
     const tpl = templates.find((t) => t.id === selectedTemplateId);
     if (tpl) setSelectedVersion(tpl.versaoAtual);
@@ -493,6 +568,23 @@ export function ProntuarioWorkspace({ user, onLogout }: ProntuarioWorkspaceProps
                     </div>
                   </CardContent>
                 </Card>
+
+                {draftRestored && !editingId && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-4 py-2 text-xs text-amber-900">
+                    <span>
+                      Rascunho automático restaurado do navegador.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs text-amber-900 hover:bg-amber-100"
+                      onClick={handleNewBlank}
+                    >
+                      Descartar rascunho
+                    </Button>
+                  </div>
+                )}
 
                 {statusMessage && (
                   <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-4 py-2.5 text-sm text-primary">
