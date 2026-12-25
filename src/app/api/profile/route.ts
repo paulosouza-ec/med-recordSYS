@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, doctorProfiles } from "@/db";
 import { requireSessionUser } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
+import { ensureDefaultTemplateForUser } from "@/lib/defaults/default-template";
 
 const profileUpdateSchema = z.object({
   crm: z.string().trim().max(40).default(""),
@@ -28,6 +29,7 @@ const profileUpdateSchema = z.object({
 export async function GET() {
   try {
     const user = await requireSessionUser();
+    await ensureDefaultTemplateForUser(user.userId);
     const db = getDb();
     const rows = await db
       .select()

@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb, templates, templateVersions } from "@/db";
 import { requireSessionUser } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
+import { ensureDefaultTemplateForUser } from "@/lib/defaults/default-template";
 
 const fieldSchemaZod = z.object({
   key: z.string().min(1),
@@ -49,6 +50,7 @@ function toSlug(name: string): string {
 export async function GET() {
   try {
     const user = await requireSessionUser();
+    await ensureDefaultTemplateForUser(user.userId);
     const db = getDb();
 
     const userTemplates = await db
